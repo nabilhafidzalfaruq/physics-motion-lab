@@ -452,12 +452,28 @@ export function CameraExperiment() {
               <dd>{live.position === null ? "Menunggu deteksi" : `${formatNumber(live.position, live.unit === "m" ? 3 : 0)} ${live.unit}`}</dd>
             </div>
             <div className="stats__distance">
-              <dt>Jarak tempuh terdeteksi</dt>
+              <dt>Jarak total terdeteksi</dt>
               <dd>{formatNumber(live.distanceTraveled, live.unit === "m" ? 3 : 0)} {live.unit}</dd>
+            </div>
+            <div>
+              <dt>Jarak sejak deteksi sebelumnya</dt>
+              <dd>
+                {live.lastStepDistance === null
+                  ? "–"
+                  : `${formatNumber(live.lastStepDistance, live.unit === "m" ? 3 : 0)} ${live.unit}`}
+              </dd>
             </div>
             <div>
               <dt>Waktu rekaman (maks. {MAX_RECORDING_S} s)</dt>
               <dd>{formatNumber(live.elapsed, 1)} s</dd>
+            </div>
+            <div>
+              <dt>Kelajuan interval deteksi terakhir</dt>
+              <dd>
+                {live.intervalSpeed === null
+                  ? "–"
+                  : `${formatNumber(live.intervalSpeed, live.unit === "m" ? 3 : 0)} ${live.unit}/s`}
+              </dd>
             </div>
             <div>
               <dt>Kecepatan rata-rata · sumbu {axis.toUpperCase()}</dt>
@@ -473,7 +489,8 @@ export function CameraExperiment() {
             </div>
           </dl>
           <p className="camera__readout-note">
-            Jarak menjumlahkan perubahan posisi antar sampel pada sumbu {axis.toUpperCase()}, termasuk saat benda berbalik arah.
+            Jarak total menjumlahkan perubahan posisi antar deteksi pada sumbu {axis.toUpperCase()}, termasuk saat benda berbalik arah. Kelajuan interval membagi jarak sejak deteksi sebelumnya dengan selang waktu aktual; nilainya muncul setelah dua deteksi.
+            Kecepatan rata-rata memakai perpindahan bertanda sepanjang rekaman.
             {live.unit === "px" ? " Kalibrasikan skala untuk membaca jarak dalam meter." : ""} Gerak saat objek tidak terdeteksi tidak ikut terhitung.
           </p>
         </div>

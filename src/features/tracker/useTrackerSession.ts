@@ -20,6 +20,8 @@ export type LiveView = {
   detected: boolean;
   quality: QualityLevel;
   position: number | null;
+  lastStepDistance: number | null;
+  intervalSpeed: number | null;
   distanceTraveled: number;
   unit: "m" | "px";
   elapsed: number;
@@ -32,6 +34,8 @@ const IDLE: LiveView = {
   detected: false,
   quality: "lost",
   position: null,
+  lastStepDistance: null,
+  intervalSpeed: null,
   distanceTraveled: 0,
   unit: "px",
   elapsed: 0,
@@ -73,7 +77,13 @@ export function useTrackerSession(options: Options) {
     const position = (s: MotionSample) => positionOf(s, context);
     const detection = detectionRef.current;
     const [first, last] = [recorder.samples[0], recorder.samples[recorder.samples.length - 1]];
+    const previous = recorder.samples.length > 1 ? recorder.samples[recorder.samples.length - 2] : null;
     const dt = first && last ? last.elapsedSeconds - first.elapsedSeconds : 0;
+    const lastInterval = previous && last ? last.elapsedSeconds - previous.elapsedSeconds : 0;
+    const previousPosition = previous ? position(previous) : null;
+    const lastPosition = last ? position(last) : null;
+    const lastStepDistance =
+      previousPosition !== null && lastPosition !== null ? Math.abs(lastPosition - previousPosition) : null;
     let distanceTraveled = 0;
     for (let i = 1; i < recorder.samples.length; i++) {
       const previousPosition = position(recorder.samples[i - 1]);
@@ -87,6 +97,8 @@ export function useTrackerSession(options: Options) {
       detected: detection !== null,
       quality: assessQuality(recentRef.current, frameRef.current?.width ?? PROCESS_WIDTH),
       position: detection ? position({ timestampMs: 0, elapsedSeconds: 0, xPixel: detection.x, yPixel: detection.y }) : null,
+      lastStepDistance,
+      intervalSpeed: lastStepDistance !== null && lastInterval > 0 ? lastStepDistance / lastInterval : null,
       distanceTraveled,
       unit: unitOf(context),
       elapsed: recorder.elapsed,
@@ -120,6 +132,9 @@ export function useTrackerSession(options: Options) {
 
   const command = useCallback(
     (action: "start" | "pause" | "resume" | "stop" | "reset") => {
+      // Jangan biarkan inferensi yang dimulai pada sesi/keadaan rekaman sebelumnya
+      // menyumbang sampel setelah mulai, jeda, lanjut, stop, atau reset.
+      asyncGenerationRef.current++;
       recorder[action]();
       if (action === "start") reportedRef.current = false;
       if (action === "reset") reportedRef.current = true;
