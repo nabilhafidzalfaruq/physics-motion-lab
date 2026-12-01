@@ -60,6 +60,9 @@ export function useTrackerSession(options: Options) {
   const lastUiRef = useRef(0);
   const reportedRef = useRef(true); // true = tidak ada rekaman yang menunggu dilaporkan
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const inFlightRef = useRef(false);
+  const inFlightIdRef = useRef(0);
+  const asyncGenerationRef = useRef(0);
 
   const snapshot = useCallback((): LiveView => {
     const { axis, calibration } = optionsRef.current;
@@ -145,9 +148,42 @@ export function useTrackerSession(options: Options) {
       const frame = ctx.getImageData(0, 0, width, height);
       frameRef.current = frame;
 
-      const detection = tracker.targetColor() ? tracker.detect(frame) : null;
-      detectionRef.current = detection;
-      if (tracker.targetColor()) {
+      const targetReady = tracker.hasTarget ? tracker.hasTarget() : tracker.targetColor() !== null;
+      const detectAsync = tracker.detectAsync;
+      if (!targetReady) {
+        detectionRef.current = null;
+      } else if (detectAsync) {
+        if (!inFlightRef.current) {
+          inFlightRef.current = true;
+          const requestId = ++inFlightIdRef.current;
+          const generation = asyncGenerationRef.current;
+          const activeTracker = tracker;
+          const capturedAt = timestamp;
+          detectAsync
+            .call(activeTracker, frame)
+            .then((detection) => {
+              // A target change, camera release, or method switch invalidates old in-flight work.
+              if (generation !== asyncGenerationRef.current) return;
+              if (!optionsRef.current.active || optionsRef.current.tracker !== activeTracker) return;
+              const stillReady = activeTracker.hasTarget ? activeTracker.hasTarget() : activeTracker.targetColor() !== null;
+              if (!stillReady) return;
+              detectionRef.current = detection;
+              recentRef.current = [...recentRef.current.slice(-29), detection];
+              recorder.addFrame(capturedAt, detection);
+              report();
+              redraw();
+              setLive(snapshot());
+            })
+            .catch(() => {
+              // Abaikan error frame tunggal agar loop video tetap berjalan
+            })
+            .finally(() => {
+              if (inFlightIdRef.current === requestId) inFlightRef.current = false;
+            });
+        }
+      } else {
+        const detection = tracker.detect(frame);
+        detectionRef.current = detection;
         recentRef.current = [...recentRef.current.slice(-29), detection];
         recorder.addFrame(timestamp, detection);
         report(); // berhenti otomatis di batas durasi
@@ -198,15 +234,19 @@ export function useTrackerSession(options: Options) {
 
   /** Dipanggil saat kamera mati atau diganti: simpan rekaman, lupakan frame lama. */
   const release = useCallback(() => {
+    asyncGenerationRef.current++;
+    inFlightIdRef.current++;
     command("stop");
     frameRef.current = null;
     recentRef.current = [];
     detectionRef.current = null;
+    inFlightRef.current = false;
     optionsRef.current.tracker.reset();
     setLive(snapshot());
   }, [command, snapshot]);
 
   const clearRecent = useCallback(() => {
+    asyncGenerationRef.current++;
     recentRef.current = [];
   }, []);
 

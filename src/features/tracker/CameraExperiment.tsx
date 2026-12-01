@@ -3,7 +3,9 @@ import { useDataset } from "../../components/DatasetContext";
 import { formatNumber } from "../../lib/format";
 import { createCalibration } from "../../lib/physics/calibration";
 import { TRACKING_METHODS } from "../../lib/tracking/methods";
+import type { MlObjectTracker } from "../../lib/tracking/mlTracker";
 import type { QualityLevel } from "../../lib/tracking/quality";
+import type { MlLoadStatus } from "../../lib/tracking/types";
 import type { Calibration, MotionAxis } from "../../types/motion";
 import { CameraStatusPanel } from "./CameraStatusPanel";
 import type { Point } from "./overlay";
@@ -13,8 +15,8 @@ import { useTrackerSession } from "./useTrackerSession";
 
 const QUALITY: Record<QualityLevel, { tone: string; text: string }> = {
   good: { tone: "ok", text: "Stabil" },
-  unstable: { tone: "warn", text: "Kurang stabil: atur sensitivitas, cahaya, atau singkirkan benda sewarna." },
-  lost: { tone: "bad", text: "Objek hilang: pastikan benda terlihat, atau pilih ulang warnanya." },
+  unstable: { tone: "warn", text: "Kurang stabil: atur sensitivitas, cahaya, atau singkirkan benda pengganggu." },
+  lost: { tone: "bad", text: "Objek hilang: pastikan benda terlihat, atau pilih ulang targetnya." },
 };
 
 export function CameraExperiment() {
@@ -23,8 +25,14 @@ export function CameraExperiment() {
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const camera = useCamera(videoRef);
   const [methodId, setMethodId] = useState("color");
-  const tracker = useMemo(() => TRACKING_METHODS.find((m) => m.id === methodId)!.create!(), [methodId]);
+  const activeMethod = useMemo(() => TRACKING_METHODS.find((m) => m.id === methodId)!, [methodId]);
+  const tracker = useMemo(() => activeMethod.create!(), [activeMethod]);
   const [targetColor, setTargetColor] = useState<string | null>(null);
+  const [targetLabel, setTargetLabel] = useState<string | null>(null);
+  const [mlStatus, setMlStatus] = useState<{ status: MlLoadStatus; detail: string }>({
+    status: "idle",
+    detail: "",
+  });
   const [sensitivity, setSensitivity] = useState(50);
   const [axis, setAxis] = useState<MotionAxis>("x");
   const [reference, setReference] = useState<Point[]>([]);
@@ -33,6 +41,7 @@ export function CameraExperiment() {
   const [calibration, setCalibration] = useState<Calibration | undefined>();
   const [message, setMessage] = useState<string | null>(null);
   const on = camera.status === "on";
+  const isMl = Boolean(tracker.requiresModelLoad);
 
   const clearCalibration = () => {
     setCalibration(undefined);
@@ -63,26 +72,79 @@ export function CameraExperiment() {
   });
 
   const busy = live.recording === "recording" || live.recording === "paused";
-  const hasTarget = on && targetColor !== null;
+  const hasTarget = on && (targetColor !== null || targetLabel !== null);
 
   // kamera dimatikan, diganti, atau terputus: simpan rekaman, lalu mulai pengaturan dari awal
   useEffect(() => {
     if (camera.status === "on") return;
     release();
     setTargetColor(null);
+    setTargetLabel(null);
     clearCalibration();
   }, [camera.status, release]);
 
+  useEffect(() => {
+    if (tracker.getModelStatus) {
+      setMlStatus(tracker.getModelStatus());
+    } else {
+      setMlStatus({ status: "idle", detail: "" });
+    }
+  }, [tracker]);
+
   useEffect(() => tracker.setSensitivity(sensitivity), [tracker, sensitivity]);
 
-  const pickColor = (point: Point) => {
+  const switchMethod = (nextId: string) => {
+    if (nextId === methodId) return;
+    tracker.reset();
+    clearRecent();
+    setMethodId(nextId);
+    setTargetColor(null);
+    setTargetLabel(null);
+    setMessage(null);
+  };
+
+  const loadMlModel = async () => {
+    if (!tracker.loadModel) return;
+    setMessage(null);
+    setMlStatus({ status: "loading", detail: "Menyiapkan unduhan model ML..." });
+    try {
+      await tracker.loadModel((detail) => setMlStatus({ status: "loading", detail }));
+      if (tracker.getModelStatus) setMlStatus(tracker.getModelStatus());
+    } catch {
+      if (tracker.getModelStatus) setMlStatus(tracker.getModelStatus());
+    }
+  };
+
+  const pickTarget = async (point: Point) => {
     const frame = frameRef.current;
     if (!frame) return;
+    if (tracker.selectTargetAsync) {
+      const problem = await tracker.selectTargetAsync(frame, point.x, point.y);
+      setMessage(problem);
+      if (!problem) {
+        clearRecent();
+        setTargetLabel(tracker.targetLabel?.() ?? "Objek ML dipilih");
+      }
+      return;
+    }
     const problem = tracker.selectTarget(frame, point.x, point.y);
     setMessage(problem);
     if (!problem) {
       clearRecent();
       setTargetColor(tracker.targetColor());
+    }
+  };
+
+  const pickAutoMlTarget = async () => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const ml = tracker as MlObjectTracker;
+    if (!ml.selectBestTargetAsync) return;
+    const problem = await ml.selectBestTargetAsync(frame);
+    setMessage(problem);
+    if (!problem) {
+      clearRecent();
+      setTargetLabel(ml.targetLabel() ?? "Objek ML dipilih");
     }
   };
 
@@ -93,7 +155,10 @@ export function CameraExperiment() {
       x: (e.nativeEvent.offsetX / canvas.clientWidth) * canvas.width,
       y: (e.nativeEvent.offsetY / canvas.clientHeight) * canvas.height,
     };
-    if (!marking) return pickColor(point);
+    if (!marking) {
+      void pickTarget(point);
+      return;
+    }
     const next = [...reference, point].slice(0, 2);
     setReference(next);
     if (next.length === 2) setMarking(false);
@@ -162,7 +227,7 @@ export function CameraExperiment() {
           </label>
           <label>
             Metode tracking
-            <select value={methodId} disabled={busy} onChange={(e) => (setMethodId(e.target.value), setTargetColor(null))}>
+            <select value={methodId} disabled={busy} onChange={(e) => switchMethod(e.target.value)}>
               {TRACKING_METHODS.map((m) => (
                 <option key={m.id} value={m.id} disabled={!m.create}>
                   {m.name}
@@ -176,49 +241,117 @@ export function CameraExperiment() {
         </div>
       )}
 
+      {on && <p className="hint">{activeMethod.description}</p>}
+
       {/* video selalu ada di halaman agar bisa menerima aliran kamera */}
       <div className="camera__layout" hidden={!on}>
         <div className="camera__view">
           <div className="stage">
             <video ref={videoRef} muted playsInline aria-label="Pratinjau kamera" />
-            <canvas ref={overlayRef} onClick={onStageClick} aria-label="Klik untuk memilih warna benda atau titik acuan" />
+            <canvas ref={overlayRef} onClick={onStageClick} aria-label="Klik untuk memilih objek benda atau titik acuan" />
           </div>
           <p className="stage__hint" role="status">
             {busy
               ? "Pengaturan dikunci selama merekam. Jangan geser kamera."
               : marking
                 ? `Klik titik ${reference.length ? "B" : "A"} pada penggaris atau benda acuan.`
-                : "Klik benda di gambar untuk memilih warnanya. Gambar tidak dicerminkan."}
+                : isMl
+                  ? mlStatus.status === "ready"
+                    ? "Klik objek pada gambar untuk mulai melacaknya dengan ML. Gambar tidak dicerminkan."
+                    : "Muat model ML di panel sebelah kanan terlebih dahulu, atau gunakan Pelacakan warna."
+                  : "Klik benda di gambar untuk memilih warnanya. Gambar tidak dicerminkan."}
           </p>
         </div>
 
         <ol className="setup">
           <li>
-            <h3>Warna benda</h3>
-            <p className="setup__state">
-              {targetColor ? (
-                <>
-                  <span className="swatch" style={{ background: targetColor }} /> Warna sudah dipilih.
-                </>
-              ) : (
-                "Belum dipilih."
-              )}
-            </p>
-            <button
-              type="button"
-              className="button button--secondary"
-              disabled={busy}
-              onClick={() => {
-                const frame = frameRef.current;
-                if (frame) pickColor({ x: frame.width / 2, y: frame.height / 2 });
-              }}
-            >
-              Ambil warna di tengah gambar
-            </button>
-            <label>
-              Sensitivitas warna: <output>{sensitivity}</output>
-              <input type="range" min={0} max={100} value={sensitivity} onChange={(e) => setSensitivity(Number(e.target.value))} />
-            </label>
+            {isMl ? (
+              <>
+                <h3>Objek target (ML)</h3>
+                <p className="setup__state" role="status">
+                  {mlStatus.detail}
+                </p>
+                {mlStatus.status !== "ready" && (
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={busy || mlStatus.status === "loading"}
+                    onClick={() => void loadMlModel()}
+                  >
+                    {mlStatus.status === "loading" ? "Mengunduh model ML…" : "Muat model ML (~5–15 MB)"}
+                  </button>
+                )}
+                {mlStatus.status === "error" && (
+                  <button
+                    type="button"
+                    className="button button--secondary"
+                    disabled={busy}
+                    onClick={() => switchMethod("color")}
+                  >
+                    Pakai Pelacakan warna (cadangan)
+                  </button>
+                )}
+                {mlStatus.status === "ready" && (
+                  <>
+                    <p className="setup__state">
+                      {targetLabel ? `Terpilih: ${targetLabel}` : "Objek belum dipilih."}
+                    </p>
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      disabled={busy}
+                      onClick={() => void pickAutoMlTarget()}
+                    >
+                      Pilih objek otomatis
+                    </button>
+                  </>
+                )}
+                <label>
+                  Sensitivitas deteksi ML: <output>{sensitivity}</output>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={sensitivity}
+                    onChange={(e) => setSensitivity(Number(e.target.value))}
+                  />
+                </label>
+              </>
+            ) : (
+              <>
+                <h3>Warna benda</h3>
+                <p className="setup__state">
+                  {targetColor ? (
+                    <>
+                      <span className="swatch" style={{ background: targetColor }} /> Warna sudah dipilih.
+                    </>
+                  ) : (
+                    "Belum dipilih."
+                  )}
+                </p>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    const frame = frameRef.current;
+                    if (frame) void pickTarget({ x: frame.width / 2, y: frame.height / 2 });
+                  }}
+                >
+                  Ambil warna di tengah gambar
+                </button>
+                <label>
+                  Sensitivitas warna: <output>{sensitivity}</output>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={sensitivity}
+                    onChange={(e) => setSensitivity(Number(e.target.value))}
+                  />
+                </label>
+              </>
+            )}
           </li>
           <li>
             <h3>Sumbu gerak</h3>
@@ -296,7 +429,9 @@ export function CameraExperiment() {
               Reset
             </button>
           </div>
-          {!hasTarget && <p>Tombol Mulai aktif setelah warna benda dipilih.</p>}
+          {!hasTarget && (
+            <p>{isMl ? "Tombol Mulai aktif setelah model ML dimuat dan objek target dipilih." : "Tombol Mulai aktif setelah warna benda dipilih."}</p>
+          )}
           {live.recording === "paused" && <p>Dijeda. Tidak ada sampel yang direkam, tetapi waktu tetap berjalan.</p>}
 
           <div className={`status status--${!hasTarget ? "warn" : QUALITY[live.quality].tone} tracking-status`}>
