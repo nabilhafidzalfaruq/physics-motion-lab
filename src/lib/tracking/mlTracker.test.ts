@@ -96,4 +96,28 @@ describe("MlObjectTracker", () => {
     expect(await tracker.selectBestTargetAsync(dummyFrame())).toBeNull();
     expect(tracker.targetLabel()).toContain("botol");
   });
+
+  it("pemilihan benda otomatis mengutamakan benda daripada orang", async () => {
+    const detector = mockDetector([
+      [
+        { bbox: [20, 20, 80, 180], class: "person", score: 0.98 },
+        { bbox: [140, 70, 45, 60], class: "bottle", score: 0.62 },
+      ],
+    ]);
+    const tracker = new MlObjectTracker(async () => detector);
+    await tracker.loadModel();
+
+    expect(await tracker.selectBestTargetAsync(dummyFrame())).toBeNull();
+    expect(tracker.targetLabel()).toContain("botol");
+  });
+
+  it("tidak memilih orang diam-diam bila pemilihan otomatis tidak menemukan benda", async () => {
+    const detector = mockDetector([[{ bbox: [20, 20, 80, 180], class: "person", score: 0.98 }]]);
+    const tracker = new MlObjectTracker(async () => detector);
+    await tracker.loadModel();
+
+    const message = await tracker.selectBestTargetAsync(dummyFrame());
+    expect(message).toContain("hanya mendeteksi orang");
+    expect(tracker.hasTarget()).toBe(false);
+  });
 });

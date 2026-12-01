@@ -33,7 +33,7 @@ export function CameraExperiment() {
     status: "idle",
     detail: "",
   });
-  const [sensitivity, setSensitivity] = useState(50);
+  const [sensitivity, setSensitivity] = useState(75);
   const [axis, setAxis] = useState<MotionAxis>("x");
   const [reference, setReference] = useState<Point[]>([]);
   const [marking, setMarking] = useState(false);
@@ -302,7 +302,7 @@ export function CameraExperiment() {
                       disabled={busy}
                       onClick={() => void pickAutoMlTarget()}
                     >
-                      Pilih objek otomatis
+                      Pilih benda otomatis
                     </button>
                   </>
                 )}
@@ -316,6 +316,9 @@ export function CameraExperiment() {
                     onChange={(e) => setSensitivity(Number(e.target.value))}
                   />
                 </label>
+                <p className="setup__state">
+                  Nilai lebih tinggi membuat model menerima deteksi dengan keyakinan lebih rendah. COCO-SSD mengenali kategori benda umum, bukan semua jenis benda.
+                </p>
               </>
             ) : (
               <>

@@ -121,7 +121,7 @@ export class MlObjectTracker implements Tracker {
   private detector: ObjectDetectorLike | null = null;
   private loadStatus: MlLoadStatus = "idle";
   private loadDetail = "Model belum dimuat. Tekan tombol untuk mengunduh TensorFlow.js + COCO-SSD (~5–15 MB).";
-  private sensitivity = 50;
+  private sensitivity = 75;
   private targetClass: string | null = null;
   private lastCenter: { x: number; y: number } | null = null;
   private lastScore: number | null = null;
@@ -165,7 +165,7 @@ export class MlObjectTracker implements Tracker {
   }
 
   private minScore(): number {
-    // sensitivitas 0 -> 0.75 (ketat), 50 -> 0.475, 100 -> 0.20 (longgar)
+    // sensitivitas 0 -> 0.75 (ketat), 75 -> 0.338, 100 -> 0.20 (longgar)
     return Number((0.75 - (this.sensitivity / 100) * 0.55).toFixed(3));
   }
 
@@ -254,9 +254,15 @@ export class MlObjectTracker implements Tracker {
     }
     const predictions = await this.detector.detect(this.toDetectorInput(frame), 10, this.minScore());
     if (predictions.length === 0) {
-      return "Belum ada objek yang dikenali model COCO-SSD pada frame ini. Coba naikkan sensitivitas atau pakai Pelacakan warna.";
+      return "Belum ada benda yang dikenali model pada frame ini. Dekatkan benda, tambah cahaya, atau naikkan sensitivitas deteksi.";
     }
-    const best = predictions.reduce((a, b) => (b.score > a.score ? b : a));
+    // Pemilihan otomatis ditujukan untuk benda eksperimen. Orang masih dapat dipilih
+    // dengan klik langsung, tetapi tidak mengalahkan benda hanya karena skornya tinggi.
+    const objects = predictions.filter((prediction) => prediction.class !== "person");
+    if (objects.length === 0) {
+      return "Model hanya mendeteksi orang pada frame ini. Klik tepat pada benda, naikkan sensitivitas, atau gunakan benda yang dikenali COCO-SSD (misalnya botol, gelas, buku, atau bola).";
+    }
+    const best = objects.reduce((a, b) => (b.score > a.score ? b : a));
     this.targetClass = best.class;
     this.lastScore = best.score;
     this.lastCenter = {
