@@ -20,6 +20,7 @@ export type LiveView = {
   detected: boolean;
   quality: QualityLevel;
   position: number | null;
+  distanceTraveled: number;
   unit: "m" | "px";
   elapsed: number;
   averageVelocity: number | null;
@@ -31,6 +32,7 @@ const IDLE: LiveView = {
   detected: false,
   quality: "lost",
   position: null,
+  distanceTraveled: 0,
   unit: "px",
   elapsed: 0,
   averageVelocity: null,
@@ -72,11 +74,20 @@ export function useTrackerSession(options: Options) {
     const detection = detectionRef.current;
     const [first, last] = [recorder.samples[0], recorder.samples[recorder.samples.length - 1]];
     const dt = first && last ? last.elapsedSeconds - first.elapsedSeconds : 0;
+    let distanceTraveled = 0;
+    for (let i = 1; i < recorder.samples.length; i++) {
+      const previousPosition = position(recorder.samples[i - 1]);
+      const currentPosition = position(recorder.samples[i]);
+      if (previousPosition !== null && currentPosition !== null) {
+        distanceTraveled += Math.abs(currentPosition - previousPosition);
+      }
+    }
     return {
       recording: recorder.status,
       detected: detection !== null,
       quality: assessQuality(recentRef.current, frameRef.current?.width ?? PROCESS_WIDTH),
       position: detection ? position({ timestampMs: 0, elapsedSeconds: 0, xPixel: detection.x, yPixel: detection.y }) : null,
+      distanceTraveled,
       unit: unitOf(context),
       elapsed: recorder.elapsed,
       averageVelocity: dt > 0 ? (position(last)! - position(first)!) / dt : null,

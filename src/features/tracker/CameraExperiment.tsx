@@ -412,6 +412,7 @@ export function CameraExperiment() {
         </ol>
 
         <div className="camera__record">
+          <h3 className="camera__readout-title">Bacaan eksperimen</h3>
           <div className="button-row">
             <button type="button" className="button" disabled={!hasTarget || busy} onClick={() => record("start")}>
               Mulai
@@ -447,15 +448,19 @@ export function CameraExperiment() {
 
           <dl className="stats stats--live">
             <div>
-              <dt>Posisi sekarang ({axis})</dt>
-              <dd>{live.position === null ? "–" : `${formatNumber(live.position, live.unit === "m" ? 3 : 0)} ${live.unit}`}</dd>
+              <dt>Posisi terakhir terdeteksi · sumbu {axis.toUpperCase()}</dt>
+              <dd>{live.position === null ? "Menunggu deteksi" : `${formatNumber(live.position, live.unit === "m" ? 3 : 0)} ${live.unit}`}</dd>
+            </div>
+            <div className="stats__distance">
+              <dt>Jarak tempuh terdeteksi</dt>
+              <dd>{formatNumber(live.distanceTraveled, live.unit === "m" ? 3 : 0)} {live.unit}</dd>
             </div>
             <div>
-              <dt>Waktu (maks. {MAX_RECORDING_S} s)</dt>
+              <dt>Waktu rekaman (maks. {MAX_RECORDING_S} s)</dt>
               <dd>{formatNumber(live.elapsed, 1)} s</dd>
             </div>
             <div>
-              <dt>Kecepatan rata-rata</dt>
+              <dt>Kecepatan rata-rata · sumbu {axis.toUpperCase()}</dt>
               <dd>
                 {live.averageVelocity === null
                   ? "–"
@@ -463,10 +468,14 @@ export function CameraExperiment() {
               </dd>
             </div>
             <div>
-              <dt>Sampel</dt>
+              <dt>Sampel objek terdeteksi</dt>
               <dd>{live.samples}</dd>
             </div>
           </dl>
+          <p className="camera__readout-note">
+            Jarak menjumlahkan perubahan posisi antar sampel pada sumbu {axis.toUpperCase()}, termasuk saat benda berbalik arah.
+            {live.unit === "px" ? " Kalibrasikan skala untuk membaca jarak dalam meter." : ""} Gerak saat objek tidak terdeteksi tidak ikut terhitung.
+          </p>
         </div>
       </div>
 

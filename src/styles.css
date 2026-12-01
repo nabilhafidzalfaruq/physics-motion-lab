@@ -172,6 +172,8 @@ select, input[type="text"] { min-height: 48px; max-width: 100%; min-width: 0; te
 .camera__layout[hidden] { display: none; }
 .camera__view { grid-area: view; }
 .camera__record { grid-area: record; }
+.camera__readout-title { margin: 0 0 0.6rem; font-size: 1.1rem; }
+.camera__readout-note { margin: -0.35rem 0 0; color: var(--muted); font-size: 0.9rem; }
 .stage { position: relative; background: var(--ink); line-height: 0; }
 .stage video { width: 100%; height: auto; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
@@ -190,6 +192,8 @@ select, input[type="text"] { min-height: 48px; max-width: 100%; min-width: 0; te
 .button--secondary:disabled { background: var(--paper); border-color: var(--line); color: var(--muted); }
 .tracking-status { max-width: none; }
 .stats.stats--live { grid-template-columns: 1fr 1fr; }
+.stats--live .stats__distance { background: var(--blue-soft); }
+.stats--live .stats__distance dd { color: var(--blue); font-size: 1.45rem; }
 .camera__message { margin-block: 1rem 0; }
 .dataset__export { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-top: 1rem; color: var(--muted); }
 
